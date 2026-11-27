@@ -247,7 +247,12 @@ a.card { text-decoration: none; color: inherit; }
 .field.listening label::after { content: " · écoute…"; color: var(--rec); text-transform: none; letter-spacing: 0; }
 
 /* Date lue dans le n° de série, à côté du nom */
-.title-date { margin-left: 8px; font-size: 0.72em; font-weight: 500; color: var(--muted); letter-spacing: 0; white-space: nowrap; }
+.title-date {
+  margin-left: 8px; padding: 1px 6px; border-radius: 4px; white-space: nowrap; vertical-align: 1px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+  color: #f2b45a; background: rgba(242, 180, 90, 0.12); border: 1px solid rgba(242, 180, 90, 0.35);
+}
+.specs .date-code, .date-hint { color: #f2b45a; font-weight: 700; }
 .sheet h2 .title-date { display: inline-block; font-size: 14px; vertical-align: middle; }
 
 /* Bloc sauvegarde de l'accueil */
@@ -264,5 +269,5 @@ a.card { text-decoration: none; color: inherit; }
   margin: 20px 0 8px; padding: 12px; background: none; border: 0; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .link-btn:active { color: var(--text); }
-.date-hint { margin-top: 6px; font-size: 13px; color: var(--accent); }
+.date-hint { margin-top: 6px; font-size: 13px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .date-hint:empty { display: none; }

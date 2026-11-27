@@ -75,7 +75,7 @@ const getGear = (id) => DB.gear.find((g) => g.id === id);
 const $view = document.getElementById('view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const score = (n) => (n ? `<span class="score">${n}<i>/5</i></span>` : '');
-const fmtDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtDate = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 const today = () => new Date().toISOString().slice(0, 10);
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[’'`´"«»()\[\],;:!?./\_-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -311,7 +311,7 @@ function recentHtml() {
           <div class="name">${esc(gearTitle(g))} <span class="serial">· ${esc(catById(g.category).one)}</span></div>
           <div class="last">${esc(n.text)}</div>
         </div>
-        <div class="card-side"><span class="serial">${esc(n.source || new Date(n.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}</span>${score(n.rating)}</div>
+        <div class="card-side"><span class="serial">${esc(n.source || new Date(n.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))}</span>${score(n.rating)}</div>
       </a>`).join('')}</div>`;
 }
 
@@ -415,7 +415,9 @@ function serialDate(g) {
     const y = 2000 + Number(six.slice(0, 2)); const mo = Number(six.slice(2, 4)); const d = Number(six.slice(4, 6));
     if (mo < 1 || mo > 12 || d < 1 || d > 31 || y > new Date().getFullYear() + 1) return null;
     const dt = new Date(y, mo - 1, d);
-    return dt.getMonth() === mo - 1 ? dt : null;
+    if (dt.getMonth() !== mo - 1) return null;
+    dt.code = six; // le code tel qu'écrit dans le n° de série (ex. 240304)
+    return dt;
   };
   for (const src of [g.serial, g.qr]) {
     const str = String(src || '');
@@ -429,7 +431,7 @@ function serialDate(g) {
 }
 const serialDateLabel = (g) => {
   const d = serialDate(g);
-  return d ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  return d ? d.code : ''; // affiché tel quel, ex. « 240304 »
 };
 const titleDate = (g) => (serialDateLabel(g) ? `<span class="title-date">${esc(serialDateLabel(g))}</span>` : '');
 
@@ -452,7 +454,7 @@ function viewDetail(id) {
   const c = catById(g.category);
   setHeader(c.one, { back: '#/matos', action: { icon: ICON_EDIT, label: 'Modifier', onClick: () => { location.hash = '#/matos/' + id + '/modifier'; } } });
   const specs = [
-    ['N° de série', g.serial], ['QR code', g.qr], ['Date (n° de série)', serialDateLabel(g)], ['Taille', g.size], ['Marque', g.brand], ['Modèle', g.model], ['Année', g.year],
+    ['N° de série', g.serial], ['QR code', g.qr], ['Date (AAMMJJ)', serialDateLabel(g)], ['Taille', g.size], ['Marque', g.brand], ['Modèle', g.model], ['Année', g.year],
     ...(g.specs || []).map((s) => [s.k, s.v])
   ].filter(([, v]) => v);
   const notes = g.notes || [];
@@ -463,7 +465,7 @@ function viewDetail(id) {
         <h2>${esc(gearTitle(g))}${titleDate(g)}</h2>
         ${statusTag(g)}
       </div>
-      ${specs.length ? `<dl class="specs">${specs.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${k === 'N° de série' || k === 'QR code' ? 'mono' : ''}">${esc(v)}</dd>`).join('')}</dl>` : ''}
+      ${specs.length ? `<dl class="specs">${specs.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${k === 'N° de série' || k === 'QR code' ? 'mono' : k === 'Date (AAMMJJ)' ? 'mono date-code' : ''}">${esc(v)}</dd>`).join('')}</dl>` : ''}
       ${g.remark ? `<div class="remark">${esc(g.remark)}</div>` : ''}
     </div>
     <div class="section-h"><span class="eyebrow">Ressentis · ${notes.length}</span><button class="small-btn" id="addNote">Ajouter un ressenti</button></div>
