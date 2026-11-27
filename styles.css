@@ -245,3 +245,22 @@ a.card { text-decoration: none; color: inherit; }
 .field.listening input, .field.listening textarea { border-color: var(--rec); }
 .field.listening .field-mic { color: var(--rec); animation: blink 1.2s infinite; }
 .field.listening label::after { content: " · écoute…"; color: var(--rec); text-transform: none; letter-spacing: 0; }
+
+/* Date lue dans le n° de série, à côté du nom */
+.title-date { margin-left: 8px; font-size: 0.72em; font-weight: 500; color: var(--muted); letter-spacing: 0; white-space: nowrap; }
+.sheet h2 .title-date { display: inline-block; font-size: 14px; vertical-align: middle; }
+
+/* Bloc sauvegarde de l'accueil */
+.backup {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 24px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.backup-when { margin-top: 3px; font-size: 14px; }
+.backup.stale { border-color: rgba(242, 180, 90, 0.45); }
+.backup.stale .backup-when { color: #f2b45a; }
+.small-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.link-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  margin: 20px 0 8px; padding: 12px; background: none; border: 0; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.link-btn:active { color: var(--text); }

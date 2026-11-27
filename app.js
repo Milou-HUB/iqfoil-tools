@@ -114,6 +114,7 @@ const ICON_DATA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" s
 const ICON_PLUS = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg>';
 const ICON_MIC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const ICON_SHARE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v7h14v-7"/></svg>';
 const ICON_EDIT = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>';
 
 // ---------- Dictée vocale ----------
@@ -277,8 +278,25 @@ function viewHome() {
           ${m.ready ? ICON_CHEV : ''}
         </${m.ready ? 'a' : 'div'}>`).join('')}
     </div>
-    ${recentHtml()}`;
+    ${backupHtml()}
+    ${recentHtml()}
+    <button class="link-btn" id="shareApp">${ICON_SHARE}Partager l'appli</button>`;
   document.getElementById('photoIn').onchange = (e) => setPhotoFromFile(e.target.files[0]);
+  document.getElementById('bkBtn').onclick = saveBackup;
+  document.getElementById('shareApp').onclick = shareApp;
+}
+
+// Bloc « Sauvegarde » de l'accueil, avec rappel après 7 jours (ou si jamais sauvegardé alors qu'il y a du matos).
+function backupHtml() {
+  const a = backupAge();
+  const stale = DB.gear.length > 0 && (a === null || a >= BACKUP_DAYS);
+  return `<div class="backup ${stale ? 'stale' : ''}">
+    <div>
+      <div class="eyebrow">Sauvegarde iCloud</div>
+      <div class="backup-when">${esc(backupLabel())}${stale ? ' · pense à sauvegarder' : ''}</div>
+    </div>
+    <button class="small-btn ${stale ? 'primary' : ''}" id="bkBtn">Sauvegarder</button>
+  </div>`;
 }
 
 // Les 3 derniers ressentis, toutes pièces confondues.
@@ -329,7 +347,6 @@ function viewList() {
     </div>
     <div id="list"></div>
     <div class="fab-row">
-      <button class="fab ghost" id="fabVoice" aria-label="Ajouter en dictant">${ICON_MIC}Dicter</button>
       <button class="fab" id="fab" aria-label="Ajouter du matos">${ICON_PLUS}Ajouter</button>
     </div>`;
 
@@ -342,7 +359,7 @@ function viewList() {
     const items = DB.gear.filter((g) => {
       const st = g.status || '';
       if (q) {
-        const hay = norm([g.name, g.serial, g.brand, g.model, g.size, g.year, g.remark, catById(g.category).one, catById(g.category).label, statusById(g.status).label,
+        const hay = norm([g.name, g.serial, g.qr, serialDateLabel(g), g.brand, g.model, g.size, g.year, g.remark, catById(g.category).one, catById(g.category).label, statusById(g.status).label,
           ...(g.specs || []).map((s) => s.k + ' ' + s.v), ...(g.notes || []).map((n) => n.text + ' ' + (n.spot || '') + ' ' + (n.wind || ''))].join(' '));
         const hayTight = hay.replace(/\s+/g, '');
         return q.split(' ').every((w) => hay.includes(w) || hayTight.includes(w));
@@ -388,103 +405,32 @@ function viewList() {
   document.getElementById('fab').onclick = () => {
     location.hash = '#/matos/nouveau' + (listState.cat !== 'tout' ? '?cat=' + listState.cat : '');
   };
-  document.getElementById('fabVoice').onclick = openVoiceAdd;
   renderList();
 }
 
-// ---------- Ajout d'une pièce à la voix ----------
-// On dicte la pièce, l'appli remplit la fiche, puis on vérifie avant d'enregistrer.
-function openVoiceAdd() {
-  const ov = document.createElement('div');
-  ov.className = 'overlay';
-  ov.innerHTML = `
-    <div class="dictate" role="dialog" aria-label="Ajouter une pièce en dictant">
-      <div class="eyebrow">Nouvelle pièce · dictée</div>
-      <p class="hint">Exemple : « Aile avant, nom REF 900, numéro de série SC 123 456, statut référence, sensations souple et rapide »</p>
-      <button type="button" class="mic" id="vMic">${ICON_MIC}<span>Dicter la pièce</span></button>
-      <div class="field"><textarea id="vTxt" placeholder="Le texte dicté apparaît ici, tu peux le corriger."></textarea></div>
-      <button class="btn primary" id="vGo">Remplir la fiche</button>
-      <button class="btn" id="vCancel">Annuler</button>
-    </div>`;
-  document.body.appendChild(ov);
-  const close = () => { stopMic(); ov.remove(); };
-  const mic = ov.querySelector('#vMic');
-  const txt = ov.querySelector('#vTxt');
-  attachMic(mic, txt, 'Dicter la pièce');
-  ov.querySelector('#vCancel').onclick = close;
-  ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
-  ov.querySelector('#vGo').onclick = () => {
-    stopMic();
-    const text = txt.value.trim();
-    if (!text) { toast('Rien de dicté'); return; }
-    sessionStorage.setItem('iqft.draft', JSON.stringify(parseGearSpeech(text)));
-    ov.remove();
-    location.hash = '#/matos/nouveau?draft=1';
-  };
-  if (SR) mic.click(); // démarre l'écoute tout de suite (même geste que le bouton Dicter)
-  else txt.focus();
-}
-
-// Analyse la phrase dictée : repère les mots-clés et découpe le texte entre eux.
-const SPEECH_KEYS = [
-  { field: 'serial', re: 'num[ée]ros? de s[ée]rie|n[°o]? ?de s[ée]rie|s[ée]rie' },
-  { field: 'status', re: 'statut|[ée]tat' },
-  { field: 'statusWord', re: '[àa] retester|[àa] tester|r[ée]f[ée]rence' },
-  { field: 'note', re: 'sensations?|ressentis?|feelings?' },
-  { field: 'remark', re: 'notes?|remarques?|commentaires?' },
-  { field: 'size', re: 'taille|surface' },
-  { field: 'brand', re: 'marque' },
-  { field: 'model', re: 'mod[èe]le' },
-  { field: 'year', re: 'ann[ée]e' },
-  { field: 'name', re: 'nom|nomm[ée]e?|appel[ée]e?|qui s.appelle|rep[èe]re' }
-];
-function parseGearSpeech(text) {
-  const out = { category: null, status: '', name: '', serial: '', note: '', remark: '', size: '', brand: '', model: '', year: '' };
-  const re = new RegExp('(?<![\\p{L}\\p{N}])(' + SPEECH_KEYS.map((k) => k.re).join('|') + ')(?![\\p{L}])', 'giu');
-  // Après « sensations » ou « notes », un mot comme « référence » fait partie du texte, pas du statut.
-  let inFreeText = false;
-  const hits = [...text.matchAll(re)].filter((h) => {
-    const isStatusWord = /^([àa] (re)?tester|r[ée]f[ée]rence)$/iu.test(h[0]);
-    if (isStatusWord && inFreeText) return false;
-    if (/^(sensations?|ressentis?|feelings?|notes?|remarques?|commentaires?)$/iu.test(h[0])) inFreeText = true;
-    return true;
-  });
-  const clean = (v) => v.replace(/^[\s,.:;-]+|[\s,.;:-]+$/g, '').replace(/^(est|c'est)\s+/i, '').trim();
-  // Début de phrase (avant le premier mot-clé) : la catégorie, et parfois le nom.
-  const head = clean(text.slice(0, hits.length ? hits[0].index : text.length))
-    .replace(/^(ok\s+)?(ajoute[rz]?|nouve(?:au|l|lle)|cr[ée]e[rz]?|enregistre[rz]?)\s+/i, '')
-    .replace(/^(une?|le|la|les|l')\s*/i, '');
-  hits.forEach((h, i) => {
-    const key = SPEECH_KEYS.find((k) => new RegExp('^(' + k.re + ')$', 'iu').test(h[0]));
-    const end = i + 1 < hits.length ? hits[i + 1].index : text.length;
-    const val = clean(text.slice(h.index + h[0].length, end));
-    if (key && key.field === 'statusWord') { if (!out.status) out.status = h[0]; return; }
-    if (key && val && !out[key.field]) out[key.field] = val;
-  });
-  // Catégorie : cherchée dans le début de phrase ; le reste du début devient le nom.
-  const cm = head.match(/^(ailes? avant|front ?wings?|ailes?|stabilisateurs?|stabs?|shafts?|m[âa]ts? de foil|fuselages?|fuses?|m[âa]ts? de voile|m[âa]ts?|voiles?|wishbones?|wishs?|planches?|boards?)(?![\p{L}])/iu);
-  if (cm) {
-    out.category = guessCategory(cm[1]);
-    const rest = clean(head.slice(cm[0].length));
-    if (rest && !out.name) out.name = rest; // ex : « aile avant REF 900 »
-  } else if (head && !out.name) out.name = head;
-  out.status = guessStatus(out.status);
-  if (!out.status) {
-    const n = norm(text);
-    if (/(^| )a retester( |$)/.test(n)) out.status = 'a-retester';
-    else if (/(^| )a tester( |$)/.test(n)) out.status = 'a-tester';
-    else if (/(^| )reference( |$)/.test(n)) out.status = 'reference';
+// Cherche un bloc de 6 chiffres AAMMJJ dans le n° de série (puis le QR code) : « ABC 001 240315 » → 15 mars 2024.
+function serialDate(g) {
+  for (const src of [g.serial, g.qr]) {
+    for (const m of String(src || '').matchAll(/(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)/g)) {
+      const y = 2000 + Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+      if (mo < 1 || mo > 12 || d < 1 || d > 31 || y > new Date().getFullYear() + 1) continue;
+      const dt = new Date(y, mo - 1, d);
+      if (dt.getMonth() === mo - 1) return dt;
+    }
   }
-  if (out.serial) out.serial = out.serial.replace(/\s*tiret\s*/gi, '-').replace(/\s+/g, ' ').toUpperCase();
-  if (out.note) out.note = out.note.charAt(0).toUpperCase() + out.note.slice(1);
-  return out;
+  return null;
 }
+const serialDateLabel = (g) => {
+  const d = serialDate(g);
+  return d ? d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+};
+const titleDate = (g) => (serialDateLabel(g) ? `<span class="title-date">${esc(serialDateLabel(g))}</span>` : '');
 
 function cardHtml(g) {
   const last = (g.notes || [])[0];
   return `<button class="card" data-id="${g.id}">
     <div class="card-main">
-      <div class="name">${esc(gearTitle(g))}</div>
+      <div class="name">${esc(gearTitle(g))}${titleDate(g)}</div>
       ${g.serial ? `<div class="serial">${esc(g.serial)}</div>` : ''}
       <div class="last">${last ? esc(last.text) : 'Aucun ressenti'}</div>
     </div>
@@ -499,7 +445,7 @@ function viewDetail(id) {
   const c = catById(g.category);
   setHeader(c.one, { back: '#/matos', action: { icon: ICON_EDIT, label: 'Modifier', onClick: () => { location.hash = '#/matos/' + id + '/modifier'; } } });
   const specs = [
-    ['N° de série', g.serial], ['Taille', g.size], ['Marque', g.brand], ['Modèle', g.model], ['Année', g.year],
+    ['N° de série', g.serial], ['QR code', g.qr], ['Date (n° de série)', serialDateLabel(g)], ['Taille', g.size], ['Marque', g.brand], ['Modèle', g.model], ['Année', g.year],
     ...(g.specs || []).map((s) => [s.k, s.v])
   ].filter(([, v]) => v);
   const notes = g.notes || [];
@@ -507,10 +453,10 @@ function viewDetail(id) {
     <div class="sheet">
       <div class="eyebrow">${esc(c.one)}</div>
       <div class="top">
-        <h2>${esc(gearTitle(g))}</h2>
+        <h2>${esc(gearTitle(g))}${titleDate(g)}</h2>
         ${statusTag(g)}
       </div>
-      ${specs.length ? `<dl class="specs">${specs.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${k === 'N° de série' ? 'mono' : ''}">${esc(v)}</dd>`).join('')}</dl>` : ''}
+      ${specs.length ? `<dl class="specs">${specs.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${k === 'N° de série' || k === 'QR code' ? 'mono' : ''}">${esc(v)}</dd>`).join('')}</dl>` : ''}
       ${g.remark ? `<div class="remark">${esc(g.remark)}</div>` : ''}
     </div>
     <div class="section-h"><span class="eyebrow">Ressentis · ${notes.length}</span><button class="small-btn" id="addNote">Ajouter un ressenti</button></div>
@@ -590,16 +536,9 @@ function viewNote(id) {
 // ---------- Ajout / modification d'une pièce ----------
 function viewEdit(id, params) {
   const isNew = !id;
-  let draft = null;
-  if (isNew && params.get('draft')) {
-    try { draft = JSON.parse(sessionStorage.getItem('iqft.draft')); } catch (e) { draft = null; }
-  }
-  const g = isNew
-    ? { category: (draft && draft.category) || params.get('cat') || 'aile-avant', status: '', specs: [], notes: [],
-        ...(draft ? { name: draft.name, serial: draft.serial, status: draft.status, remark: draft.remark, size: draft.size, brand: draft.brand, model: draft.model, year: draft.year } : {}) }
-    : getGear(id);
+  const g = isNew ? { category: params.get('cat') || 'aile-avant', status: '', specs: [], notes: [] } : getGear(id);
   if (!g) { location.hash = '#/matos'; return; }
-  setHeader(draft ? 'Vérifier la pièce' : isNew ? 'Nouvelle pièce' : 'Modifier', { back: isNew ? '#/matos' : '#/matos/' + id });
+  setHeader(isNew ? 'Nouvelle pièce' : 'Modifier', { back: isNew ? '#/matos' : '#/matos/' + id });
   const specRow = (s = { k: '', v: '' }) => `<div class="grid2 spec"><div class="field"><input placeholder="Caractéristique" value="${esc(s.k)}" data-k></div><div class="field"><input placeholder="Valeur" value="${esc(s.v)}" data-v></div></div>`;
   $view.innerHTML = `
     <form id="f">
@@ -611,10 +550,11 @@ function viewEdit(id, params) {
           <select name="status">${STATUSES.map((s) => `<option value="${s.id}" ${(g.status || '') === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
         </div>
       </div>
-      <div class="field"><label>N° de série${isNew ? ' · dictée automatique' : ''}</label><div class="input-mic"><input name="serial" value="${esc(g.serial)}" placeholder="${isNew ? 'Touche et dicte : SC 123 456' : 'SC 123 456'}" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('serial')}</div></div>
+      <div class="field"><label>N° de série</label><div class="input-mic"><input name="serial" value="${esc(g.serial)}" placeholder="SC 123 456" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('serial')}</div></div>
+      <div class="field"><label>QR code</label><div class="input-mic"><input name="qr" value="${esc(g.qr)}" placeholder="Code inscrit sous le QR" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('qr')}</div></div>
       <div class="field"><label>Nom / repère</label><div class="input-mic"><input name="name" value="${esc(g.name)}" placeholder="REF stb, Pat 1…" autocorrect="off">${MIC_FIELD('name')}</div></div>
       <div class="field"><label>Notes</label><div class="input-mic"><input name="remark" value="${esc(g.remark)}" placeholder="Neuve 09, pour l'Europe">${MIC_FIELD('remark')}</div></div>
-      ${isNew ? `<div class="field"><label>Sensations (premier ressenti)</label><div class="input-mic"><textarea name="note" placeholder="Souple, décolle tôt…" style="min-height:90px">${esc(draft ? draft.note : '')}</textarea>${MIC_FIELD('note')}</div></div>` : ''}
+      ${isNew ? `<div class="field"><label>Sensations (premier ressenti)</label><div class="input-mic"><textarea name="note" placeholder="Souple, décolle tôt…" style="min-height:90px"></textarea>${MIC_FIELD('note')}</div></div>` : ''}
       <div class="eyebrow" style="margin:22px 0 10px">Détails (optionnel)</div>
       <div class="grid2">
         <div class="field"><label>Taille</label><input name="size" value="${esc(g.size)}" placeholder="900"></div>
@@ -630,16 +570,11 @@ function viewEdit(id, params) {
       ${isNew ? '' : '<button type="button" class="btn danger" id="del">Supprimer cette pièce</button>'}
     </form>`;
   const f = document.getElementById('f');
-  // Micros des champs, et dictée automatique du n° de série à l'ajout d'une pièce.
-  const micOpts = { serial: { format: formatSerial }, name: {}, remark: { append: true }, note: { append: true } };
+  // Micros des champs : la dictée ne démarre que si on touche le micro (on peut toujours écrire au clavier).
+  const micOpts = { serial: { format: formatSerial }, qr: { format: formatSerial }, name: {}, remark: { append: true }, note: { append: true } };
   f.querySelectorAll('[data-mic]').forEach((b) => {
     b.onclick = () => dictateInto(f.elements[b.dataset.mic], micOpts[b.dataset.mic]);
   });
-  if (isNew && SR) {
-    f.elements.serial.addEventListener('focus', () => {
-      if (!f.elements.serial.value.trim() && !activeRec) dictateInto(f.elements.serial, micOpts.serial);
-    });
-  }
   document.getElementById('addSpec').onclick = () => document.getElementById('specs').insertAdjacentHTML('beforeend', specRow());
   f.onsubmit = (e) => {
     e.preventDefault();
@@ -647,15 +582,14 @@ function viewEdit(id, params) {
     const val = (k) => String(fd.get(k) || '').trim();
     const data = {
       category: fd.get('category'), status: fd.get('status') || '',
-      name: val('name'), serial: val('serial'), remark: val('remark'),
+      name: val('name'), serial: val('serial'), qr: val('qr'), remark: val('remark'),
       size: val('size'), year: val('year'), brand: val('brand'), model: val('model'),
       specs: [...f.querySelectorAll('.spec')].map((r) => ({ k: r.querySelector('[data-k]').value.trim(), v: r.querySelector('[data-v]').value.trim() })).filter((s) => s.k || s.v)
     };
-    if (!data.name && !data.serial && !data.size && !data.model) { toast('Indique au moins un nom ou un n° de série'); return; }
+    if (!data.name && !data.serial && !data.qr && !data.size && !data.model) { toast('Indique au moins un nom ou un n° de série'); return; }
     if (isNew) {
       const first = val('note');
       const ng = { id: uid(), createdAt: new Date().toISOString(), notes: first ? [{ id: uid(), date: new Date().toISOString(), text: first, wind: '', spot: '', rating: 0 }] : [], ...data };
-      sessionStorage.removeItem('iqft.draft');
       DB.gear.push(ng); save(); toast('Pièce ajoutée');
       location.hash = '#/matos/' + ng.id;
     } else {
@@ -669,6 +603,77 @@ function viewEdit(id, params) {
     DB.gear = DB.gear.filter((x) => x.id !== id); save(); toast('Pièce supprimée');
     location.hash = '#/matos';
   };
+}
+
+// ---------- Sauvegarde iCloud / Fichiers ----------
+// Un fichier .json contenant tout (matos, ressentis, nom, photo), envoyé via le menu de partage de l'iPhone
+// (« Enregistrer dans Fichiers » › iCloud Drive). Une appli web ne peut pas écrire seule dans iCloud.
+const BACKUP_KEY = 'iqft.lastBackup';
+const BACKUP_DAYS = 7; // rappel après 7 jours sans sauvegarde
+
+function backupPayload() {
+  return {
+    app: 'iqfoil-tools', format: 3, savedAt: new Date().toISOString(),
+    data: DB,
+    profile: { name: localStorage.getItem(NAME_KEY) || '', photo: localStorage.getItem(PHOTO_KEY) || '' }
+  };
+}
+
+async function saveBackup() {
+  const name = 'iqfoil-tools-' + today() + '.json';
+  const json = JSON.stringify(backupPayload());
+  const file = new File([json], name, { type: 'application/json' });
+  const done = () => { localStorage.setItem(BACKUP_KEY, new Date().toISOString()); toast('Sauvegarde prête'); route(); };
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Sauvegarde IQFoil Tools' });
+      done();
+    } catch (err) {
+      if (err.name !== 'AbortError') { download(name, json, 'application/json'); done(); }
+    }
+  } else {
+    download(name, json, 'application/json');
+    done();
+  }
+}
+
+// Restaure une sauvegarde (nouveau format, ou ancien format sans photo ni nom).
+async function restoreBackup(file) {
+  const d = JSON.parse(await file.text());
+  const data = d && d.data && Array.isArray(d.data.gear) ? d.data : (d && Array.isArray(d.gear) ? d : null);
+  if (!data) throw new Error('fichier non reconnu');
+  localStorage.setItem('iqft.beforeRestore', JSON.stringify(backupPayload())); // filet de sécurité
+  DB = data; save();
+  if (d.profile) {
+    if (d.profile.name) localStorage.setItem(NAME_KEY, d.profile.name);
+    if (d.profile.photo) { try { localStorage.setItem(PHOTO_KEY, d.profile.photo); } catch (e) { /* photo trop lourde : ignorée */ } }
+  }
+  localStorage.setItem(BACKUP_KEY, d.savedAt || new Date().toISOString());
+  return DB.gear.length;
+}
+
+function backupAge() {
+  const last = localStorage.getItem(BACKUP_KEY);
+  if (!last) return null;
+  return Math.floor((Date.now() - new Date(last).getTime()) / 86400000);
+}
+function backupLabel() {
+  const a = backupAge();
+  if (a === null) return 'Jamais sauvegardé';
+  if (a === 0) return 'Sauvegardé aujourd\'hui';
+  if (a === 1) return 'Sauvegardé hier';
+  return 'Sauvegardé il y a ' + a + ' jours';
+}
+
+// Partage le lien de l'appli (sans aucune donnée : chacun a son propre matos sur son téléphone).
+async function shareApp() {
+  const url = location.origin + location.pathname;
+  const text = 'IQFoil Tools : le carnet de matos IQFoil. Ouvre le lien dans Safari, puis Partager › Sur l\'écran d\'accueil.';
+  if (navigator.share) {
+    try { await navigator.share({ title: 'IQFoil Tools', text, url }); } catch (e) { /* partage annulé */ }
+  } else {
+    try { await navigator.clipboard.writeText(url); toast('Lien copié'); } catch (e) { toast(url); }
+  }
 }
 
 // ---------- Import / export ----------
@@ -737,6 +742,7 @@ function importCSV(text, fallbackCat, source) {
   const role = head.map((h) => {
     const n = norm(h);
     if (/^(categorie|type|element|piece|matos|materiel)/.test(n)) return 'category';
+    if (/^(qr|code qr)/.test(n)) return 'qr';
     if (/^(n.{0,3}de serie|n.{0,2}serie|serie|serial|sn$)/.test(n)) return 'serial';
     if (/^(nom|name|surnom|designation|repere)/.test(n)) return 'name';
     if (/^(etat|statut|status)/.test(n)) return 'status';
@@ -768,7 +774,7 @@ function importCSV(text, fallbackCat, source) {
       else if (k === 'spec') g.specs.push({ k: head[i] || 'Info', v });
       else g[k] = v;
     });
-    if (![g.name, g.serial, g.size, g.model, g.brand].some(Boolean) && !noteText) continue;
+    if (![g.name, g.serial, g.qr, g.size, g.model, g.brand].some(Boolean) && !noteText) continue;
     if (!g.category) g.category = guessCategory(g.name) || currentCat || 'autre';
     if (noteText) {
       const parsed = parseFrDate(testDate);
@@ -797,11 +803,16 @@ function viewSettings() {
       <label class="btn primary">Choisir un CSV<input type="file" id="csv" accept=".csv,text/csv,text/plain" hidden></label>
     </div>
     <div class="panel">
-      <h3>Sauvegarde</h3>
-      <p>Les données restent sur ce téléphone (${DB.gear.length} pièce${DB.gear.length > 1 ? 's' : ''}, ${nNotes} ressenti${nNotes > 1 ? 's' : ''}). Exporte une sauvegarde de temps en temps (Fichiers ou iCloud).</p>
-      <button class="btn" id="exp">Exporter la sauvegarde (.json)</button>
-      <button class="btn" id="expCsv">Exporter en tableau (.csv)</button>
+      <h3>Sauvegarde iCloud</h3>
+      <p>${esc(backupLabel())}. Les données sont sur ce téléphone (${DB.gear.length} pièce${DB.gear.length > 1 ? 's' : ''}, ${nNotes} ressenti${nNotes > 1 ? 's' : ''}). « Sauvegarder » ouvre le menu de partage : choisis « Enregistrer dans Fichiers » › iCloud Drive. Le fichier contient aussi ta photo et ton nom.</p>
+      <button class="btn primary" id="exp">Sauvegarder</button>
       <label class="btn">Restaurer une sauvegarde<input type="file" id="imp" accept=".json,application/json" hidden></label>
+      <button class="btn" id="expCsv">Exporter en tableau (.csv)</button>
+    </div>
+    <div class="panel">
+      <h3>Partager l'appli</h3>
+      <p>Envoie le lien à un coéquipier : il aura sa propre appli, vide, sans aucune de tes données.</p>
+      <button class="btn" id="shareApp2">Partager le lien</button>
     </div>
     <div class="panel">
       <h3>Accueil</h3>
@@ -814,7 +825,7 @@ function viewSettings() {
       <h3>Installer sur l'iPhone</h3>
       <p>Ouvre l'appli dans Safari › Partager › « Sur l'écran d'accueil ». Elle s'ouvre ensuite en plein écran, même hors réseau.</p>
     </div>
-    <p class="hint" style="text-align:center">IQFoil Tools · v1.1</p>`;
+    <p class="hint" style="text-align:center">IQFoil Tools · v1.2</p>`;
 
   document.getElementById('csv').onchange = async (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -831,14 +842,15 @@ function viewSettings() {
   };
   document.getElementById('photoIn2').onchange = (e) => setPhotoFromFile(e.target.files[0]);
   document.getElementById('photoReset').onclick = () => { localStorage.removeItem(PHOTO_KEY); toast('Photo par défaut remise'); };
-  document.getElementById('exp').onclick = () => download('iqfoil-tools-' + today() + '.json', JSON.stringify(DB, null, 2), 'application/json');
+  document.getElementById('exp').onclick = saveBackup;
+  document.getElementById('shareApp2').onclick = shareApp;
   document.getElementById('expCsv').onclick = () => {
     const cell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [['Catégorie', 'Nom / repère', 'N° de série', 'Statut', 'Sensations', 'Dernier test', 'Notes', 'Taille', 'Marque', 'Modèle', 'Année'].map(cell).join(',')];
+    const lines = [['Catégorie', 'Nom / repère', 'N° de série', 'QR code', 'Statut', 'Sensations', 'Dernier test', 'Notes', 'Taille', 'Marque', 'Modèle', 'Année'].map(cell).join(',')];
     DB.gear.forEach((g) => {
       const last = (g.notes || [])[0];
       lines.push([
-        catById(g.category).one, g.name, g.serial, statusById(g.status).id ? statusById(g.status).label : '',
+        catById(g.category).one, g.name, g.serial, g.qr, statusById(g.status).id ? statusById(g.status).label : '',
         last?.text || '', last && !last.source ? new Date(last.date).toLocaleDateString('fr-FR') : '', g.remark,
         g.size, g.brand, g.model, g.year
       ].map(cell).join(','));
@@ -848,9 +860,9 @@ function viewSettings() {
   document.getElementById('imp').onchange = async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try {
-      const d = JSON.parse(await file.text());
-      if (!d || !Array.isArray(d.gear)) throw new Error('fichier non reconnu');
-      DB = d; save(); toast('Sauvegarde restaurée'); viewSettings();
+      const n = await restoreBackup(file);
+      toast('Sauvegarde restaurée : ' + n + ' pièce' + (n > 1 ? 's' : ''));
+      viewSettings();
     } catch (err) { toast('Restauration impossible : ' + err.message); }
   };
 }
