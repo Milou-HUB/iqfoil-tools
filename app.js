@@ -203,7 +203,7 @@ function dictateInto(input, { format = (t) => t, append = false } = {}) {
   rec.continuous = false;
   rec.interimResults = true;
   const base = append && input.value.trim() ? input.value.trim() + ' ' : '';
-  rec.onresult = (ev) => { input.value = base + format(transcriptOf(ev.results)); };
+  rec.onresult = (ev) => { input.value = base + format(transcriptOf(ev.results)); input.dispatchEvent(new Event('input')); };
   rec.onerror = (ev) => {
     if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') toast('Micro refusé : autorise-le dans Réglages › Safari, ou utilise le micro du clavier');
     else if (ev.error === 'no-speech') toast('Rien entendu, réessaie');
@@ -410,13 +410,20 @@ function viewList() {
 
 // Cherche un bloc de 6 chiffres AAMMJJ dans le n° de série (puis le QR code) : « ABC 001 240315 » → 15 mars 2024.
 function serialDate(g) {
+  // AAMMJJ → Date, ou null si ce n'est pas une vraie date.
+  const parse = (six) => {
+    const y = 2000 + Number(six.slice(0, 2)); const mo = Number(six.slice(2, 4)); const d = Number(six.slice(4, 6));
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || y > new Date().getFullYear() + 1) return null;
+    const dt = new Date(y, mo - 1, d);
+    return dt.getMonth() === mo - 1 ? dt : null;
+  };
   for (const src of [g.serial, g.qr]) {
-    for (const m of String(src || '').matchAll(/(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)/g)) {
-      const y = 2000 + Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
-      if (mo < 1 || mo > 12 || d < 1 || d > 31 || y > new Date().getFullYear() + 1) continue;
-      const dt = new Date(y, mo - 1, d);
-      if (dt.getMonth() === mo - 1) return dt;
-    }
+    const str = String(src || '');
+    // 1) Les 6 derniers chiffres du numéro, quels que soient les espaces : « ABC 12 345 240315 », « ABC12345240315 », « … 24 03 15 ».
+    const digits = str.replace(/\D/g, '');
+    if (digits.length >= 6) { const dt = parse(digits.slice(-6)); if (dt) return dt; }
+    // 2) Sinon, un bloc isolé de 6 chiffres ailleurs dans le numéro.
+    for (const m of str.matchAll(/(?<!\d)\d{6}(?!\d)/g)) { const dt = parse(m[0]); if (dt) return dt; }
   }
   return null;
 }
@@ -550,7 +557,7 @@ function viewEdit(id, params) {
           <select name="status">${STATUSES.map((s) => `<option value="${s.id}" ${(g.status || '') === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
         </div>
       </div>
-      <div class="field"><label>N° de série</label><div class="input-mic"><input name="serial" value="${esc(g.serial)}" placeholder="SC 123 456" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('serial')}</div></div>
+      <div class="field"><label>N° de série</label><div class="input-mic"><input name="serial" value="${esc(g.serial)}" placeholder="SC 123 456" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('serial')}</div><div class="date-hint" id="sdHint"></div></div>
       <div class="field"><label>QR code</label><div class="input-mic"><input name="qr" value="${esc(g.qr)}" placeholder="Code inscrit sous le QR" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('qr')}</div></div>
       <div class="field"><label>Nom / repère</label><div class="input-mic"><input name="name" value="${esc(g.name)}" placeholder="REF stb, Pat 1…" autocorrect="off">${MIC_FIELD('name')}</div></div>
       <div class="field"><label>Notes</label><div class="input-mic"><input name="remark" value="${esc(g.remark)}" placeholder="Neuve 09, pour l'Europe">${MIC_FIELD('remark')}</div></div>
@@ -575,6 +582,15 @@ function viewEdit(id, params) {
   f.querySelectorAll('[data-mic]').forEach((b) => {
     b.onclick = () => dictateInto(f.elements[b.dataset.mic], micOpts[b.dataset.mic]);
   });
+  // Aperçu de la date lue dans le n° de série (6 derniers chiffres, AAMMJJ).
+  const sdHint = document.getElementById('sdHint');
+  const showDate = () => {
+    const lbl = serialDateLabel({ serial: f.elements.serial.value, qr: f.elements.qr.value });
+    sdHint.textContent = lbl ? 'Date détectée : ' + lbl : '';
+  };
+  f.elements.serial.addEventListener('input', showDate);
+  f.elements.qr.addEventListener('input', showDate);
+  showDate();
   document.getElementById('addSpec').onclick = () => document.getElementById('specs').insertAdjacentHTML('beforeend', specRow());
   f.onsubmit = (e) => {
     e.preventDefault();

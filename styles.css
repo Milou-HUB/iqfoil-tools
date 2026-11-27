@@ -264,3 +264,5 @@ a.card { text-decoration: none; color: inherit; }
   margin: 20px 0 8px; padding: 12px; background: none; border: 0; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .link-btn:active { color: var(--text); }
+.date-hint { margin-top: 6px; font-size: 13px; color: var(--accent); }
+.date-hint:empty { display: none; }
