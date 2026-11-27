@@ -233,3 +233,15 @@ a.card { text-decoration: none; color: inherit; }
 .logo-mark::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 6px; height: 2px; border-radius: 1px; background: var(--accent); }
 .logo-word { font-size: 17px; font-weight: 750; letter-spacing: -0.01em; color: var(--text); }
 .logo-word b { font-weight: 500; color: var(--muted); margin-left: 4px; }
+
+/* Micro dans les champs */
+.input-mic { position: relative; }
+.input-mic input, .input-mic textarea { padding-right: 46px; }
+.field-mic {
+  position: absolute; right: 4px; top: 4px; width: 38px; height: 38px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: none; color: var(--accent); cursor: pointer;
+}
+.field-mic:active { background: var(--surface-2); }
+.field.listening input, .field.listening textarea { border-color: var(--rec); }
+.field.listening .field-mic { color: var(--rec); animation: blink 1.2s infinite; }
+.field.listening label::after { content: " · écoute…"; color: var(--rec); text-transform: none; letter-spacing: 0; }

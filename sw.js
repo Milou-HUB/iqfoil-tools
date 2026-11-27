@@ -1,6 +1,6 @@
 // Service worker : met l'appli en cache pour qu'elle s'ouvre même sans réseau (sur l'eau).
 // Incrémente CACHE à chaque mise à jour des fichiers pour forcer le rafraîchissement.
-const CACHE = 'iqft-v13';
+const CACHE = 'iqft-v14';
 const ASSETS = [
   './',
   './index.html',

@@ -138,16 +138,7 @@ function attachMic(btn, textarea, label = MIC_LABEL) {
     rec.continuous = true;
     rec.interimResults = true;
     const base = textarea.value ? textarea.value.replace(/\s*$/, ' ') : '';
-    let finalText = '';
-    rec.onresult = (ev) => {
-      let interim = '';
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const r = ev.results[i];
-        if (r.isFinal) finalText += r[0].transcript + ' ';
-        else interim += r[0].transcript;
-      }
-      textarea.value = base + finalText + interim;
-    };
+    rec.onresult = (ev) => { textarea.value = base + transcriptOf(ev.results); };
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') toast('Micro refusé : autorise-le, ou utilise le micro du clavier');
       else if (ev.error !== 'aborted' && ev.error !== 'no-speech') toast('Dictée interrompue (' + ev.error + ')');
@@ -170,6 +161,65 @@ function attachMic(btn, textarea, label = MIC_LABEL) {
 }
 function stopMic() { if (activeRec) activeRec.stop(); }
 
+// Texte complet dicté. Safari iOS renvoie parfois des résultats cumulés (« souple », « souple et rapide ») :
+// on garde seulement la version la plus longue de chaque morceau pour éviter les doublons.
+function transcriptOf(results) {
+  const out = [];
+  for (const r of results) {
+    const t = r[0].transcript.trim();
+    if (!t) continue;
+    const last = out[out.length - 1];
+    if (last && t.toLowerCase().startsWith(last.toLowerCase())) out[out.length - 1] = t;
+    else if (!(last && last.toLowerCase().startsWith(t.toLowerCase()))) out.push(t);
+  }
+  return out.join(' ');
+}
+
+// N° de série dicté : chiffres en lettres → chiffres, « tiret » → « - », lettres épelées regroupées, majuscules.
+const DIGIT_WORDS = { zero: '0', 'zéro': '0', un: '1', une: '1', deux: '2', trois: '3', quatre: '4', cinq: '5', six: '6', sept: '7', huit: '8', neuf: '9' };
+function formatSerial(t) {
+  let v = ' ' + t.toLowerCase() + ' ';
+  v = v.replace(/\s(tiret|trait d.union|moins)\s/g, '-').replace(/\s(slash|barre)\s/g, '/').replace(/\s(espace)\s/g, ' ');
+  v = v.replace(/[\p{L}]+/gu, (w) => DIGIT_WORDS[w] ?? w);
+  v = v.replace(/[.,;:!?]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  v = v.replace(/\b([A-Z])(?: (?=[A-Z]\b))/g, '$1'); // « S C 044 » → « SC 044 »
+  v = v.replace(/\b(\d)(?: (?=\d\b))/g, '$1'); // chiffres épelés un par un : « 0 4 4 » → « 044 »
+  return v.replace(/\s*-\s*/g, '-');
+}
+
+// Dictée dans un champ précis (une phrase courte, puis arrêt automatique).
+function dictateInto(input, { format = (t) => t, append = false } = {}) {
+  if (!SR) { input.focus(); toast('Utilise le micro du clavier pour dicter'); return; }
+  if (activeRec) {
+    const same = activeRec._input === input;
+    activeRec.abort();
+    activeRec = null;
+    if (same) return; // re-toucher le micro du même champ = arrêter
+  }
+  const wrap = input.closest('.field');
+  const rec = new SR();
+  rec.lang = 'fr-FR';
+  rec.continuous = false;
+  rec.interimResults = true;
+  const base = append && input.value.trim() ? input.value.trim() + ' ' : '';
+  rec.onresult = (ev) => { input.value = base + format(transcriptOf(ev.results)); };
+  rec.onerror = (ev) => {
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') toast('Micro refusé : autorise-le dans Réglages › Safari, ou utilise le micro du clavier');
+    else if (ev.error === 'no-speech') toast('Rien entendu, réessaie');
+    else if (ev.error !== 'aborted') toast('Dictée interrompue (' + ev.error + ')');
+  };
+  rec._input = input;
+  rec.onend = () => { if (activeRec === rec) activeRec = null; wrap && wrap.classList.remove('listening'); };
+  try {
+    rec.start();
+    activeRec = rec;
+    wrap && wrap.classList.add('listening');
+  } catch (e) {
+    toast('Dictée indisponible : utilise le micro du clavier');
+  }
+}
+
+const MIC_FIELD = (name) => `<button type="button" class="field-mic" data-mic="${name}" aria-label="Dicter"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>`;
 const MIC_BTN = `<button type="button" class="mic" id="micBtn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>${MIC_LABEL}</span></button>`;
 
 // ---------- Accueil ----------
@@ -561,10 +611,10 @@ function viewEdit(id, params) {
           <select name="status">${STATUSES.map((s) => `<option value="${s.id}" ${(g.status || '') === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
         </div>
       </div>
-      <div class="field"><label>Nom / repère</label><input name="name" value="${esc(g.name)}" placeholder="REF stb, Pat 1…"></div>
-      <div class="field"><label>N° de série</label><input name="serial" value="${esc(g.serial)}" placeholder="SC 123 456" autocapitalize="characters"></div>
-      <div class="field"><label>Notes</label><input name="remark" value="${esc(g.remark)}" placeholder="Neuve 09, pour l'Europe"></div>
-      ${isNew ? `<div class="field"><label>Sensations (premier ressenti)</label><textarea name="note" placeholder="Souple, décolle tôt…" style="min-height:90px">${esc(draft ? draft.note : '')}</textarea></div>` : ''}
+      <div class="field"><label>N° de série${isNew ? ' · dictée automatique' : ''}</label><div class="input-mic"><input name="serial" value="${esc(g.serial)}" placeholder="${isNew ? 'Touche et dicte : SC 123 456' : 'SC 123 456'}" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">${MIC_FIELD('serial')}</div></div>
+      <div class="field"><label>Nom / repère</label><div class="input-mic"><input name="name" value="${esc(g.name)}" placeholder="REF stb, Pat 1…" autocorrect="off">${MIC_FIELD('name')}</div></div>
+      <div class="field"><label>Notes</label><div class="input-mic"><input name="remark" value="${esc(g.remark)}" placeholder="Neuve 09, pour l'Europe">${MIC_FIELD('remark')}</div></div>
+      ${isNew ? `<div class="field"><label>Sensations (premier ressenti)</label><div class="input-mic"><textarea name="note" placeholder="Souple, décolle tôt…" style="min-height:90px">${esc(draft ? draft.note : '')}</textarea>${MIC_FIELD('note')}</div></div>` : ''}
       <div class="eyebrow" style="margin:22px 0 10px">Détails (optionnel)</div>
       <div class="grid2">
         <div class="field"><label>Taille</label><input name="size" value="${esc(g.size)}" placeholder="900"></div>
@@ -580,6 +630,16 @@ function viewEdit(id, params) {
       ${isNew ? '' : '<button type="button" class="btn danger" id="del">Supprimer cette pièce</button>'}
     </form>`;
   const f = document.getElementById('f');
+  // Micros des champs, et dictée automatique du n° de série à l'ajout d'une pièce.
+  const micOpts = { serial: { format: formatSerial }, name: {}, remark: { append: true }, note: { append: true } };
+  f.querySelectorAll('[data-mic]').forEach((b) => {
+    b.onclick = () => dictateInto(f.elements[b.dataset.mic], micOpts[b.dataset.mic]);
+  });
+  if (isNew && SR) {
+    f.elements.serial.addEventListener('focus', () => {
+      if (!f.elements.serial.value.trim() && !activeRec) dictateInto(f.elements.serial, micOpts.serial);
+    });
+  }
   document.getElementById('addSpec').onclick = () => document.getElementById('specs').insertAdjacentHTML('beforeend', specRow());
   f.onsubmit = (e) => {
     e.preventDefault();
